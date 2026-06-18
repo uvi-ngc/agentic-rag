@@ -6,7 +6,7 @@ from transformers.utils import get_json_schema
 
 from database_faiss import Faiss_Search
 from pdf_io import Image_Extract
-from heplers import Extract_Tool_Calls, Regex_Fig
+from helpers import Extract_Tool_Calls, Regex_Fig
 
 MODEL_ID = "google/gemma-4-E4B-it"
 
