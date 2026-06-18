@@ -1,110 +1,79 @@
-from transformers import pipeline
-import torch
-import fitz
-from sentence_transformers import SentenceTransformer
-import faiss
-import numpy as np
-
-
-def extract_text_from_pdf(pdf_path):
-    doc = fitz.open(pdf_path)
-    text = ""
-    for page in doc:
-        text += page.get_text()
-    return text
-
-
-def chunk_text(text, chunk_size=500, overlap=50):
-    chunks = []
-    start = 0
-    while start < len(text):
-        end = start + chunk_size
-        chunks.append(text[start:end])
-        start += chunk_size - overlap
-    return chunks
-
-
-def search(query, k=1):
-    query_vec = model.encode([query])
-    distances, indices = index.search(query_vec, k)
-    return [chunks[i] for i in indices[0]]
-
-
-model = SentenceTransformer("all-MiniLM-L6-v2")
-
-chunks = chunk_text(extract_text_from_pdf("./data_pdf/2020-volkswagen-id-4.pdf"))
-embeddings = model.encode(chunks)
-
-dimension = embeddings.shape[1]
-index = faiss.IndexFlatL2(dimension)
-
-index.add(np.array(embeddings))
-
-# results = search("how to adjust steering wheel?")
-# for r in results:
-#     print("*" * 100)
-#     print(r)
-
-model_name = "google/gemma-3-4b-it"
-pipe = pipeline(
-    "image-text-to-text", model=model_name, device="cpu", dtype=torch.bfloat16
+from transformers import (
+    AutoProcessor,
+    AutoModelForMultimodalLM,
 )
+from transformers.utils import get_json_schema
+
+from database_faiss import Faiss_Search
+from pdf_io import Image_Extract
+from heplers import Extract_Tool_Calls, Regex_Fig
+
+MODEL_ID = "google/gemma-4-E4B-it"
+
+model = AutoModelForMultimodalLM.from_pretrained(MODEL_ID)
+processor = AutoProcessor.from_pretrained(MODEL_ID)
+
+# ---- System Role ----
+SYSTEM_PROMPT = "you are a truthful and helpful digital mechanic."
+
+chat = [{"role": "system", "content": SYSTEM_PROMPT}]
 
 
-def requeryInference(query: str) -> str:
-    message = [
-        {
-            "role": "system",
-            "content": [
-                {
-                    "type": "text",
-                    "text": "You are a proofreader, your only task is to correct user query for spelling correction, semantic correction. and if and only if necessary then rephrase the query. you do not react to anything else.",
-                }
-            ],
-        },
-        {
-            "role": "user",
-            "content": [{"type": "text", "text": "{}".format(query)}],
-        },
-    ]
-    output = pipe(text=message)
-    return output[0]["generated_text"][-1]["content"]
+def Model_Call(chat: list) -> str:
+    inputFormat = processor.apply_chat_template(
+        chat,
+        tools=[get_json_schema(Faiss_Search)],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    inputEncode = processor(text=inputFormat, return_tensors="pt").to(model.device)
+    modelInferTotal = model.generate(**inputEncode, max_new_tokens=1024)
+    modelInferExtract = modelInferTotal[0][len(inputEncode["input_ids"][0]) : -1]
+    modelDecode = processor.decode(modelInferExtract, skip_special_tokens=False)
+
+    return modelDecode
 
 
-def structuredInference(query: str) -> str:
-    print(model_name)
-    message = [
-        {
-            "role": "system",
-            "content": [
-                {
-                    "type": "text",
-                    "text": "You are a digital car assistant and a mechanic, your input will always be a similiar search ouput from a vector database. your only task is to analyze the input and articulate the given information in a structured manner so user can understand.",
-                }
-            ],
-        },
-        {
-            "role": "user",
-            "content": [{"type": "text", "text": "{}".format(query)}],
-        },
-    ]
-    output = pipe(text=message)
-    return output[0]["generated_text"][-1]["content"]
+def Chat_Construct(tool_construct: list, chat: list):
+    if tool_construct:
+        results = [
+            {
+                "name": tc["name"],
+                "response": globals()[tc["name"]](**tc["arguments"]),
+            }
+            for tc in tool_construct
+        ]
+        chat.append(
+            {
+                "role": "assistant",
+                "tool_calls": [{"function": call} for call in tool_construct],
+                "tool_responses": results,
+            }
+        )
 
 
-def agenticPipeline(query):
-    refined_query = requeryInference(query=query)
-    print("=" * 50, "Refined Query", "=" * 50)
-    print(refined_query)
-    print("*" * (100 + len("Refined Query")))
-    similar_sarch = " ".join(search(refined_query, k=3))
-    print("=" * 50, "similar_search", "=" * 50)
-    print(similar_sarch)
-    print("*" * (100 + len("similar_search")))
-    output = structuredInference(similar_sarch)
-    print("=" * 50, "output", "=" * 50)
-    print(output)
-    print("*" * (100 + len("output")))
+def Image_Display(model_resp: str):
+    indexes = Regex_Fig(model_resp)
+    if indexes:
+        images = Image_Extract(indexes)
+        for image in images:
+            image.show()
 
 
-agenticPipeline("how do i use frot assist? fdkjgdfk?")
+while True:
+    user = input("user> ")
+    if user == "/bye":
+        break
+    else:
+        chat.append({"role": "user", "content": user})
+        bot = Model_Call(chat)
+        toolConstruct = Extract_Tool_Calls(bot)
+        if toolConstruct:
+            Chat_Construct(toolConstruct, chat)
+            bot = Model_Call(chat)
+            Image_Display(bot)
+
+        else:
+            chat.append({"role": "assistant", "content": bot})
+
+        print(f"\nbot> {bot}\n")
