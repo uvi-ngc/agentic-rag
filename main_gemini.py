@@ -1,10 +1,10 @@
 from google import genai
 import subprocess
 import base64
+from multiprocessing import freeze_support
+
 
 from function_declarations_gemini import Faiss_Search_Dec, Image_Extract_Dec
-from faiss_database import Faiss_Init, Faiss_Search
-from pdf_images import Image_Search
 from helpers_gemini import Dir_Handle
 
 # CONSTANT VAR(s)
@@ -65,17 +65,21 @@ def Steps_Checker(steps: list):
     return toolInput
 
 
-# previous_token_id = None
-while True:
-    user = input("user> ")
-    if user == "/bye":
-        break
-    elif user == "":
-        continue
-    else:
-        bot = Model_Call(user_input=user)
+if __name__ == "__main__":
+    freeze_support()
+    from faiss_database import Faiss_Init, Faiss_Search
+    from pdf_images import Image_Search
 
-        if toolInput := Steps_Checker(steps=bot.steps):
-            bot = Model_Call(user_input=toolInput)
+    while True:
+        user = input("user> ")
+        if user == "/bye":
+            break
+        elif user == "":
+            continue
+        else:
+            bot = Model_Call(user_input=user)
 
-        print(f"bot> {bot.output_text}")
+            if toolInput := Steps_Checker(steps=bot.steps):
+                bot = Model_Call(user_input=toolInput)
+
+            print(f"bot> {bot.output_text}")

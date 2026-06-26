@@ -37,6 +37,9 @@ def Image_Init() -> dict:
     return managerDict
 
 
+iDict = Image_Init()
+
+
 def Image_Search(car: str, indexes: tuple | list) -> None:
     iList = list()
     for i in set(indexes):

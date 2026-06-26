@@ -79,6 +79,9 @@ def Faiss_Init():
     return managerDict
 
 
+fDict = Faiss_Init()
+
+
 def Faiss_Search(car: str, search: str):
 
     result = fDict[car].search(search)

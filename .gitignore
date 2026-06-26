@@ -11,4 +11,6 @@ wheels/
 
 # Workspace
 .vscode
+.cache
 data_pdf
+car_manuals

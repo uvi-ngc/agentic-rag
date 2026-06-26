@@ -2,7 +2,7 @@ from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 import faiss
 
-PDF_PATH = r".\data_pdf\vw-id4-2020.pdf"
+PDF_PATH = "./data_pdf/vw-id4-2020.pdf"
 EMBEDDING_MODEL = "google/embeddinggemma-300m"
 
 
@@ -77,7 +77,7 @@ fStore = FAISS_DATABASE(pdf_path=PDF_PATH)
 if __name__ == "__main__":
     while True:
         user = input("user> ")
-        if user == "bye":
+        if user == "/bye":
             break
         else:
             ss = Faiss_Search(query=user)
