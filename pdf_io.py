@@ -1,6 +1,6 @@
 from pypdf import PdfReader
 
-PDF_PATH = r".\data_pdf\vw-id4-2020.pdf"
+PDF_PATH = "./data_pdf/vw-id4-2020.pdf"
 
 
 def Image_Index() -> None:
