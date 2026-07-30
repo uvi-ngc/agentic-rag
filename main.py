@@ -1,79 +1,83 @@
-from transformers import (
-    AutoProcessor,
-    AutoModelForMultimodalLM,
-)
-from transformers.utils import get_json_schema
+import base64
+import subprocess
 
-from database_faiss import Faiss_Search
-from pdf_io import Image_Extract
-from helpers import Extract_Tool_Calls, Regex_Fig
+from dotenv import dotenv_values
+from google import genai
 
-MODEL_ID = "google/gemma-4-E4B-it"
+from function_declarations import Faiss_Image_Search_Dec, Faiss_Text_Search_Dec
+from helpers import Dir_Handle, Faiss_Img_Search, Faiss_Text_Search
+from logger_calls import Log_Console, logger_console_print
 
-model = AutoModelForMultimodalLM.from_pretrained(MODEL_ID)
-processor = AutoProcessor.from_pretrained(MODEL_ID)
-
-# ---- System Role ----
-SYSTEM_PROMPT = "you are a truthful and helpful digital mechanic."
-
-chat = [{"role": "system", "content": SYSTEM_PROMPT}]
+# ENV
+CONFIG = dotenv_values(".env")
+# CONSTANT VAR(s)
+MODEL = CONFIG["LLM"]
+SYSTEM_PROMPT = "you are a truthful and helpful digital car mechanic."
 
 
-def Model_Call(chat: list) -> str:
-    inputFormat = processor.apply_chat_template(
-        chat,
-        tools=[get_json_schema(Faiss_Search)],
-        tokenize=False,
-        add_generation_prompt=True,
+def Model_Call(user_input):
+    global previous_token_id
+    interaction = client.interactions.create(
+        model=MODEL,
+        system_instruction=SYSTEM_PROMPT,
+        input=user_input,
+        tools=[Faiss_Text_Search_Dec, Faiss_Image_Search_Dec],
+        previous_interaction_id=previous_token_id,
     )
-    inputEncode = processor(text=inputFormat, return_tensors="pt").to(model.device)
-    modelInferTotal = model.generate(**inputEncode, max_new_tokens=1024)
-    modelInferExtract = modelInferTotal[0][len(inputEncode["input_ids"][0]) : -1]
-    modelDecode = processor.decode(modelInferExtract, skip_special_tokens=False)
+    previous_token_id = interaction.id
+    logger_console_print(f"[MODEL] {interaction.steps}")
+    if toolInput := Steps_Checker(steps=interaction.steps):
+        interaction = Model_Call(user_input=toolInput)
+    return interaction
 
-    return modelDecode
 
-
-def Chat_Construct(tool_construct: list, chat: list):
-    if tool_construct:
-        results = [
-            {
-                "name": tc["name"],
-                "response": globals()[tc["name"]](**tc["arguments"]),
+def Steps_Checker(steps: list):
+    toolInput = []
+    for step in steps:
+        if step.type == "function_call":
+            result_dict = {
+                "type": "function_result",
+                "name": step.name,
+                "call_id": step.id,
             }
-            for tc in tool_construct
-        ]
-        chat.append(
-            {
-                "role": "assistant",
-                "tool_calls": [{"function": call} for call in tool_construct],
-                "tool_responses": results,
-            }
-        )
+            result = globals()[step.name](**step.arguments)
+            if step.name == "Faiss_Text_Search":
+                result_dict["result"] = [{"type": "text", "text": result}]
+            elif step.name == "Faiss_Img_Search":
+                result_dict["result"] = [
+                    {"type": "text", "text": "similar search images"}
+                ]
+                imagesPath = Dir_Handle(result)
+                for imagePath in imagesPath:
+                    chafa = subprocess.Popen(f"Chafa {imagePath}")
+                    chafa.wait()
+
+                    with open(imagePath, "rb") as f:
+                        imgBytes = f.read()
+                    base64Image = base64.b64encode(imgBytes).decode()
+                    result_dict["result"].append(
+                        {
+                            "type": "image",
+                            "data": base64Image,
+                            "mime_type": "image/jpeg",
+                        },
+                    )
+            toolInput.append(result_dict)
+    return toolInput
 
 
-def Image_Display(model_resp: str):
-    indexes = Regex_Fig(model_resp)
-    if indexes:
-        images = Image_Extract(indexes)
-        for image in images:
-            image.show()
+if __name__ == "__main__":
+    Log_Console()
+    logger_console_print(f"[INFO] {MODEL} LLM is running...")
+    client = genai.Client(api_key=CONFIG["GEMINI_API_KEY"])
+    previous_token_id = None
 
-
-while True:
-    user = input("user> ")
-    if user == "/bye":
-        break
-    else:
-        chat.append({"role": "user", "content": user})
-        bot = Model_Call(chat)
-        toolConstruct = Extract_Tool_Calls(bot)
-        if toolConstruct:
-            Chat_Construct(toolConstruct, chat)
-            bot = Model_Call(chat)
-            Image_Display(bot)
-
+    while True:
+        user = input("user> ")
+        if user == "/bye":
+            break
+        elif user.strip(" ") == "":
+            continue
         else:
-            chat.append({"role": "assistant", "content": bot})
-
-        print(f"\nbot> {bot}\n")
+            bot = Model_Call(user_input=user)
+            print(f"bot> {bot.output_text}")

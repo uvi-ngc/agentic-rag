@@ -1,18 +1,32 @@
-from pathlib import Path
+import os
 from dataclasses import dataclass, field
 
-MANUAL_PATH = "./data_pdf"
+from dotenv import dotenv_values
+
+CONFIG = dotenv_values(".env")
+DATABASE_PATH = CONFIG["DATABASE_PATH"]
 
 
 @dataclass
 class MANUAL_LIST:
-    m_path: str
     m_list: list = field(default_factory=list)
 
     def manual_fetcher(self):
-        for m in Path(self.m_path).iterdir():
-            self.m_list.append(m.stem)
+        with os.scandir(DATABASE_PATH) as it:
+            for man in it:
+                if man.is_dir():
+                    with os.scandir(man) as models:
+                        for model in models:
+                            if model.is_dir():
+                                with os.scandir(model) as years:
+                                    for year in years:
+                                        self.m_list.append(
+                                            f"{man.name}_{model.name}_{year.name}"
+                                        )
+
         return self.m_list
 
 
-MANUAL_NAMES = MANUAL_LIST(m_path=MANUAL_PATH).manual_fetcher()
+if __name__ == "__main__":
+    a = MANUAL_LIST()
+    print(a.manual_fetcher())
