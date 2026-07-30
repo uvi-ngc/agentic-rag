@@ -70,7 +70,7 @@ def Steps_Checker(steps: list):
 if __name__ == "__main__":
     Log_Console()
     logger_console_print(f"[INFO] {MODEL} LLM is running...")
-    client = genai.Client(api_key=SECRETS["GEMINI_API_KEY"])
+    client = genai.Client(api_key=CONFIG["GEMINI_API_KEY"])
     previous_token_id = None
 
     while True:
